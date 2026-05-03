@@ -337,6 +337,13 @@ class Policy(BasePolicy):
         model_time = time.monotonic() - start_time
         if self.norm_stats is not None:
             outputs = unnormalize_outputs(outputs, self.norm_stats, use_quantiles=self.use_quantile_norm)
+        # Convert to writable numpy before batch_output_transforms so transforms
+        # with in-place mutations (e.g., AbsoluteActions doing
+        # ``actions[..., :dims] += ...``) don't trip on (a) jax-array immutability
+        # or (b) np.asarray(jax_array) returning a read-only view. infer() does
+        # this implicitly via ``np.asarray(x[0, ...])`` which yields a writable
+        # array. Use ``np.array(..., copy=True)`` to be explicit on the batch path.
+        outputs = jax.tree.map(lambda x: np.array(x, copy=True), outputs)
         outputs = self._batch_output_transforms(outputs)
         outputs["policy_timing"] = {
             "infer_ms": model_time * 1000,

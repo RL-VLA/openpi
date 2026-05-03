@@ -97,4 +97,9 @@ class LiberoOutputs(transforms.DataTransformFn):
         # dimension, we need to now parse out the correct number of actions in the return dict.
         # For Libero, we only return the first 7 actions (since the rest is padding).
         # For your own dataset, replace `7` with the action dimension of your dataset.
-        return {"actions": np.asarray(data["actions"][:, :7])}
+        # Use ``[..., :7]`` (last-axis slice) so this works for both the unbatched
+        # ``infer`` path with shape (action_horizon, action_dim) AND the batched
+        # ``infer_batch`` path with shape (B, action_horizon, action_dim). The
+        # original ``[:, :7]`` indexed axis=1, which silently breaks the batched
+        # case (returns (B, 7, action_dim) instead of (B, action_horizon, 7)).
+        return {"actions": np.asarray(data["actions"][..., :7])}

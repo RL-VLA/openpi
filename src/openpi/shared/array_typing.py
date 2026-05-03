@@ -26,21 +26,24 @@ import torch
 # the problem is that custom PyTree nodes are sometimes initialized with arbitrary types (e.g., `jax.ShapeDtypeStruct`,
 # `jax.Sharding`, or even <object>) due to JAX tracing operations. this patch skips typechecking when the stack trace
 # contains `jax._src.tree_util`, which should only be the case during tree unflattening.
-_original_check_dataclass_annotations = jaxtyping._decorator._check_dataclass_annotations  # noqa: SLF001
+# NOTE: jaxtyping >= 0.3 removed the private `_check_dataclass_annotations` symbol. The patch is a best-effort
+# compatibility shim; if it's gone we skip the monkey-patch and rely on jaxtyping's own handling.
+_original_check_dataclass_annotations = getattr(jaxtyping._decorator, "_check_dataclass_annotations", None)  # noqa: SLF001
 # Redefine Array to include both JAX arrays and PyTorch tensors
 Array = jax.Array | torch.Tensor
 
 
-def _check_dataclass_annotations(self, typechecker):
-    if not any(
-        frame.frame.f_globals.get("__name__") in {"jax._src.tree_util", "flax.nnx.transforms.compilation"}
-        for frame in inspect.stack()
-    ):
-        return _original_check_dataclass_annotations(self, typechecker)
-    return None
+if _original_check_dataclass_annotations is not None:
 
+    def _check_dataclass_annotations(self, typechecker):
+        if not any(
+            frame.frame.f_globals.get("__name__") in {"jax._src.tree_util", "flax.nnx.transforms.compilation"}
+            for frame in inspect.stack()
+        ):
+            return _original_check_dataclass_annotations(self, typechecker)
+        return None
 
-jaxtyping._decorator._check_dataclass_annotations = _check_dataclass_annotations  # noqa: SLF001
+    jaxtyping._decorator._check_dataclass_annotations = _check_dataclass_annotations  # noqa: SLF001
 
 KeyArrayLike: TypeAlias = jax.typing.ArrayLike
 Params: TypeAlias = PyTree[Float[ArrayLike, "..."]]
